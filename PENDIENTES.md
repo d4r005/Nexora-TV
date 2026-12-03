@@ -32,12 +32,18 @@ categorías y canales del contrato, así que el APK no cambia.
 | Arranque | `--m3u URL\|ruta` (repetible), `--m3u-ttl`, `--demo-live`. |
 | Cabeceras | `#EXTVLCOPT` y `http-referrer`/`http-user-agent` del `#EXTINF`: el servidor reescribe la playlist y sirve los segmentos por `/hls`. |
 | Duplicados y estabilidad | Canales repetidos entre listas se unen por URL; los ids no cambian al crecer la lista. |
-| EPG | `x-tvg-url` se reporta en `/health`. Falta parsear XMLTV; mientras tanto un canal M3U devuelve `programList` vacío. |
-| Pruebas | `server/test_m3u.py` (23 casos) y `tools/check_contract.py` ahora toma la primera categoría y el primer canal reales en vez de la columna 11 y `dep1`. |
+| EPG | `server/xmltv.py`: parsea XMLTV (`--epg` o `x-tvg-url`), ventana de -6 h a +72 h, empareja por `tvg-id` ignorando `@SD` y el prefijo de país, prefiere títulos en español. |
+| Pruebas | `server/test_m3u.py` (23 casos), `server/test_xmltv.py` (19 casos) y `tools/check_contract.py` ahora toma la primera categoría y el primer canal reales en vez de la columna 11 y `dep1`. |
 
 Verificado con listas públicas reales: 2 420 canales en 28 categorías (mx + español,
 178 duplicados descartados), contrato completo en verde y reproducción real de un canal
 que exige `Referer` (master → variante → segmento MPEG-TS) a través del proxy.
+
+Guía XMLTV verificada con una guía real de México (11 MB): 174 canales y 14 199
+programas en ventana, parseo en 0.3 s, y 21 de 179 canales de la lista con programación
+real (los que la guía cubre). Con una guía gzip de 37 MB: 1 217 canales, 46 746
+programas, 1.2 s. Cobertura del 12 %: es lo que dan las guías gratuitas, no un fallo del
+parser.
 
 ## Lo que sigue pendiente (y no se puede resolver desde el repo)
 

@@ -83,9 +83,8 @@ Detalles que importan:
   reescribe la playlist HLS y sirve los segmentos por `/hls`, porque un `302` no
   puede cambiar las cabeceras que manda el reproductor. Si no necesita cabeceras,
   responde `302` directo al origen (menos carga para el servidor).
-- **Guía**: `x-tvg-url` del encabezado se reporta en `/health`. El servidor todavía
-  no parsea XMLTV, así que un canal de lista M3U devuelve `programList: []` en vez
-  de programas inventados.
+- **Guía**: si la lista declara `x-tvg-url`, el servidor baja esa guía XMLTV y la usa
+  para `getEpg`. Ver [Guía de programación](#guía-de-programación-xmltv).
 - **Lista caída**: si un refresco falla, se conserva el catálogo anterior y el error
   queda visible en `/health`.
 
@@ -97,10 +96,62 @@ El estado de las listas se ve en `GET /health`:
   "sources": [{ "source": "./lista.m3u", "ok": true, "channels": 2420, "error": "" }] } }
 ```
 
-Pruebas del cargador:
+Pruebas del cargador y de la guía:
 
 ```bash
 python3 server/test_m3u.py
+python3 server/test_xmltv.py
+```
+
+## Guía de programación (XMLTV)
+
+`getEpg` responde con la programación real del canal si hay una guía XMLTV. La fuente
+sale del `x-tvg-url` del encabezado de la lista M3U, o se fuerza con `--epg`:
+
+```bash
+# usa el x-tvg-url que declare la lista
+python3 server/server.py --port 8099 --m3u ./lista.m3u
+
+# guía propia (manda sobre el x-tvg-url), .xml o .xml.gz
+python3 server/server.py --port 8099 --m3u ./lista.m3u --epg ./guia.xml
+
+# varias guías y refresco cada hora
+python3 server/server.py --port 8099 --m3u ./lista.m3u \
+  --epg https://ejemplo.com/mx.xml --epg https://ejemplo.com/us.xml.gz --epg-ttl 3600
+```
+
+Cómo funciona:
+
+- **Ventana acotada**: solo se guarda de 6 h atrás a 72 h adelante. Una guía de 37 MB
+  queda en ~47 000 programas en vez de semanas enteras, y el parseo tarda ~1 s.
+- **Emparejado de canales**: primero por `tvg-id` exacto, después ignorando el sufijo
+  de calidad (`ADN40.mx@SD` = `adn40.mx`) y el prefijo de país (`MX - adn40`), y al
+  final por nombre visible. Si el canal no está en la guía devuelve `programList: []`,
+  nunca programas inventados.
+- **Idioma**: si el programa trae `<title lang="en">` y `<title lang="es">`, se queda
+  el español.
+- **Formato de salida**: `name`, `description`, `startTime` y `endTime` en epoch de
+  segundos, ordenados por hora de inicio, que es lo que la app ya pinta y marca como
+  `AHORA`.
+- **Sin guía**: si quitas `--epg` y la lista no trae `x-tvg-url`, `getEpg` devuelve
+  lista vacía y la app no muestra la sección.
+
+La guía se carga en segundo plano al arrancar, así que el servidor responde de
+inmediato. Su estado se ve en `/health`:
+
+```json
+{ "epg": { "enabled": true, "channels": 174, "programs": 14199,
+  "window": { "back_hours": 6, "ahead_hours": 72 }, "error": "" } }
+```
+
+Ojo: las guías gratuitas no cubren todos los canales. Con una guía de México y una
+lista de México, la cobertura típica ronda el 12 % de los canales (los grandes), no el
+100 %. Los canales sin guía simplemente no muestran programación.
+
+Pruebas de la guía:
+
+```bash
+python3 server/test_xmltv.py
 ```
 
 ## Streams de demostración

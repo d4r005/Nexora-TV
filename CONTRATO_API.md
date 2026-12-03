@@ -283,8 +283,11 @@ Si el canal necesita `Referer` o `User-Agent` para abrir, el `302` no alcanza: h
 servir la playlist y los segmentos por el backend con esas cabeceras. La app sigue igual,
 porque ExoPlayer resuelve las rutas relativas contra la URL que le diste.
 
-La guía XMLTV (`x-tvg-url`) no es parte del contrato: si no tienes EPG, devuelve
-`programList` vacío en `getEpg` y la app simplemente no muestra programación.
+La guía XMLTV (`x-tvg-url`) tampoco es parte del contrato, pero si la tienes el
+servidor de referencia ya la usa: `--epg guia.xml` (o el `x-tvg-url` de la lista) y
+`getEpg` devuelve la programación real. Si no hay guía, devuelve `programList` vacío y
+la app simplemente no muestra programación. Ver
+[`server/README.md`](server/README.md#guía-de-programación-xmltv).
 
 ## Notas de implementación
 

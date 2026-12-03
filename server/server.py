@@ -21,16 +21,21 @@ import hashlib
 import json
 import re
 import time
+import threading
 import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urljoin, urlparse
 
 import m3u
+import xmltv
 
 PORTAL = "principal"
 
 # Listas M3U cargadas con --m3u. Si hay alguna, manda sobre los canales demo.
 LIBRARY = m3u.Library([])
+
+# Guia XMLTV (opcional): sale de --epg o del x-tvg-url de la lista.
+GUIDE = xmltv.Guide([])
 
 # Hosts a los que el proxy de HLS puede pedir, por canal. Se llena al leer cada
 # playlist y evita que el endpoint sirva de proxy abierto.
@@ -399,6 +404,8 @@ class Handler(BaseHTTPRequestHandler):
             payload = {"status": "ok", "portal": PORTAL}
             if LIBRARY.enabled:
                 payload["m3u"] = LIBRARY.status()
+            if GUIDE.enabled:
+                payload["epg"] = GUIDE.status()
             self._json(payload)
             return
         if path == "/hls":
@@ -578,11 +585,13 @@ class Handler(BaseHTTPRequestHandler):
         # 9. EPG (extension del contrato, opcional)
         if path.endswith("/getEpg"):
             code = body.get("channelCode") or body.get("playCode") or ""
-            # Un canal de lista M3U no tiene la guia de ejemplo: devolver
-            # programas inventados seria peor que no mostrar nada.
-            if LIBRARY.enabled and LIBRARY.find(code) is not None:
-                self.ok({"channelCode": code, "programList": []})
-                return
+            # Canal de lista M3U: guia real si la hay; si no, vacio. Inventar
+            # programas seria peor que no mostrar nada.
+            if LIBRARY.enabled:
+                entry = LIBRARY.find(code)
+                if entry is not None:
+                    self.ok({"channelCode": code, "programList": GUIDE.programs_for(entry)})
+                    return
             self.ok({"channelCode": code, "programList": epg_for(code)})
             return
 
@@ -609,6 +618,20 @@ def main():
         help="cada cuanto se vuelve a leer la lista (por defecto 1800)",
     )
     parser.add_argument(
+        "--epg",
+        action="append",
+        default=[],
+        metavar="URL|RUTA",
+        help="guia XMLTV (repetible). Si no se pasa, se usa el x-tvg-url de la lista.",
+    )
+    parser.add_argument(
+        "--epg-ttl",
+        type=int,
+        default=xmltv.DEFAULT_TTL,
+        metavar="SEGUNDOS",
+        help="cada cuanto se vuelve a leer la guia (por defecto 3600)",
+    )
+    parser.add_argument(
         "--demo-live",
         action="store_true",
         help="mantener tambien los canales de demostracion",
@@ -616,7 +639,7 @@ def main():
     args = parser.parse_args()
     PORT = args.port
 
-    global LIBRARY, DEMO_LIVE
+    global LIBRARY, GUIDE, DEMO_LIVE
     DEMO_LIVE = bool(args.demo_live) or not args.m3u
     if args.m3u:
         LIBRARY = m3u.Library(args.m3u, ttl=args.m3u_ttl)
@@ -625,16 +648,30 @@ def main():
         print(
             "Listas M3U: {} canales en {} categorias ({} fuentes)".format(
                 state["channels"], state["groups"], len(args.m3u)
-            )
+            ),
+            flush=True,
         )
         for item in state["sources"]:
             print("  {} -> {}".format(
                 item["source"],
                 "{} canales".format(item["channels"]) if item["ok"] else item["error"],
-            ))
+            ), flush=True)
+
+        guides = list(args.epg) or list(state["tvg_urls"])
+        if guides:
+            GUIDE = xmltv.Guide(guides, ttl=args.epg_ttl)
+            # La guia puede pesar decenas de MB: se carga en segundo plano para
+            # no retrasar el arranque, y el primer getEpg la espera.
+            threading.Thread(target=GUIDE.ensure, daemon=True).start()
+            print(
+                "Guia XMLTV: {} fuente(s) cargando en segundo plano".format(len(guides)),
+                flush=True,
+            )
+            for guide_url in guides:
+                print("  {}".format(guide_url), flush=True)
     server = ThreadingHTTPServer((args.host, PORT), Handler)
-    print("Nexora TV demo escuchando en http://{}:{}/v1".format(args.host, PORT))
-    print("Salud: http://{}:{}/health".format(args.host, PORT))
+    print("Nexora TV demo escuchando en http://{}:{}/v1".format(args.host, PORT), flush=True)
+    print("Salud: http://{}:{}/health".format(args.host, PORT), flush=True)
     try:
         server.serve_forever()
     except KeyboardInterrupt:
