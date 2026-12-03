@@ -27,6 +27,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urljoin, urlparse
 
 import m3u
+import vod
 import xmltv
 
 PORTAL = "principal"
@@ -36,6 +37,9 @@ LIBRARY = m3u.Library([])
 
 # Guia XMLTV (opcional): sale de --epg o del x-tvg-url de la lista.
 GUIDE = xmltv.Guide([])
+
+# Catalogo VOD (peliculas y series): --xtream y/o --vod-archive.
+CATALOG = vod.Library([])
 
 # Hosts a los que el proxy de HLS puede pedir, por canal. Se llena al leer cada
 # playlist y evita que el endpoint sirva de proxy abierto.
@@ -406,6 +410,8 @@ class Handler(BaseHTTPRequestHandler):
                 payload["m3u"] = LIBRARY.status()
             if GUIDE.enabled:
                 payload["epg"] = GUIDE.status()
+            if CATALOG.enabled:
+                payload["vod"] = CATALOG.status()
             self._json(payload)
             return
         if path == "/hls":
@@ -421,6 +427,19 @@ class Handler(BaseHTTPRequestHandler):
                 channel = find_channel(code)
                 target = channel["stream"] if channel else DEMO_HLS[0]
             else:
+                resolved = CATALOG.stream(code) if CATALOG.enabled else None
+                if resolved is not None:
+                    target, headers = resolved
+                    if headers:
+                        PROXY_HOSTS.setdefault(code, set())
+                        _allow_host(code, target)
+                        self.stream_through(code, target, headers)
+                    else:
+                        self.send_response(302)
+                        self.send_header("Location", target)
+                        self.send_header("Content-Length", "0")
+                        self.end_headers()
+                    return
                 item = find_vod(code) or find_vod(code.split("_e")[0])
                 idx = int(hashlib.sha1(code.encode()).hexdigest()[:6], 16) % len(DEMO_HLS)
                 target = DEMO_HLS[idx] if item else DEMO_HLS[1]
@@ -478,6 +497,10 @@ class Handler(BaseHTTPRequestHandler):
             tag = (body.get("tags") or "").strip()
             page = max(1, as_int(body.get("pageNum"), 1))
             size = max(1, as_int(body.get("pageSize"), 48))
+            if CATALOG.enabled:
+                assets = CATALOG.filter(as_int(body.get("columnId"), 2), tag, page, size)
+                self.ok({"recommendList": [{"assetList": assets}], "total": len(assets)})
+                return
             items = [i for i in all_vod() if not tag or i[2] == tag]
             start = (page - 1) * size
             chunk = items[start:start + size]
@@ -488,6 +511,11 @@ class Handler(BaseHTTPRequestHandler):
         # 5. Detalle y episodios
         if path.endswith("/getItemData"):
             content_id = body.get("contentId") or ""
+            if CATALOG.enabled:
+                ficha = CATALOG.item(content_id)
+                if ficha is not None:
+                    self.ok(ficha)
+                    return
             item = find_vod(content_id)
             if item is None:
                 self.err(404, "contenido no encontrado")
@@ -513,6 +541,29 @@ class Handler(BaseHTTPRequestHandler):
         if path.endswith("/startPlayVOD"):
             content_id = body.get("contentId") or ""
             series_id = body.get("seriesContentId") or ""
+            if CATALOG.enabled and content_id:
+                try:
+                    resolved = CATALOG.stream(content_id)
+                except vod.VodError as exc:
+                    self.err(502, "la fuente VOD fallo: {}".format(exc))
+                    return
+                if resolved is not None:
+                    self.ok(
+                        {
+                            "mediaCode": content_id,
+                            "duration": 0,
+                            "subtitleList": [],
+                            "cdn_list": [
+                                {
+                                    "tag": "vod",
+                                    "cdn_type": "4",
+                                    "main_addr": self.origin(),
+                                    "url_list": [{"url": "vod-{}".format(content_id)}],
+                                }
+                            ],
+                        }
+                    )
+                    return
             item = find_vod(series_id or content_id)
             if item is None:
                 self.err(404, "contenido no encontrado")
@@ -578,6 +629,11 @@ class Handler(BaseHTTPRequestHandler):
         # 8. Busqueda
         if path.endswith("/searchResourceOrPerson"):
             term = (body.get("value") or body.get("keyword") or "").strip().lower()
+            page = max(1, as_int(body.get("pageNum"), 1))
+            size = max(1, as_int(body.get("pageSize"), 25))
+            if CATALOG.enabled:
+                self.ok({"recommendList": [{"assetList": CATALOG.search(term, page, size)}]})
+                return
             found = [i for i in all_vod() if term and term in i[1].lower()]
             self.ok({"recommendList": [{"assetList": [asset(i) for i in found]}]})
             return
@@ -632,6 +688,26 @@ def main():
         help="cada cuanto se vuelve a leer la guia (por defecto 3600)",
     )
     parser.add_argument(
+        "--xtream",
+        nargs=3,
+        action="append",
+        default=[],
+        metavar=("HOST", "USUARIO", "CLAVE"),
+        help="panel IPTV con VOD (Xtream Codes): host usuario clave. Repetible.",
+    )
+    parser.add_argument(
+        "--vod-archive",
+        action="store_true",
+        help="agregar peliculas de dominio publico de Internet Archive",
+    )
+    parser.add_argument(
+        "--vod-ttl",
+        type=int,
+        default=vod.DEFAULT_TTL,
+        metavar="SEGUNDOS",
+        help="cada cuanto se refresca el catalogo VOD (por defecto 600)",
+    )
+    parser.add_argument(
         "--demo-live",
         action="store_true",
         help="mantener tambien los canales de demostracion",
@@ -639,8 +715,16 @@ def main():
     args = parser.parse_args()
     PORT = args.port
 
-    global LIBRARY, GUIDE, DEMO_LIVE
+    global LIBRARY, GUIDE, CATALOG, DEMO_LIVE
     DEMO_LIVE = bool(args.demo_live) or not args.m3u
+
+    sources = []
+    for host, user, password in args.xtream:
+        sources.append(vod.XtreamSource(host, user, password, ttl=args.vod_ttl))
+    if args.vod_archive:
+        sources.append(vod.ArchiveSource(ttl=args.vod_ttl))
+    if sources:
+        CATALOG = vod.Library(sources)
     if args.m3u:
         LIBRARY = m3u.Library(args.m3u, ttl=args.m3u_ttl)
         LIBRARY.ensure()
@@ -670,6 +754,13 @@ def main():
             for guide_url in guides:
                 print("  {}".format(guide_url), flush=True)
     server = ThreadingHTTPServer((args.host, PORT), Handler)
+    if CATALOG.enabled:
+        print(
+            "Catalogo VOD: {}".format(
+                ", ".join(source.status()["kind"] for source in CATALOG.sources)
+            ),
+            flush=True,
+        )
     print("Nexora TV demo escuchando en http://{}:{}/v1".format(args.host, PORT), flush=True)
     print("Salud: http://{}:{}/health".format(args.host, PORT), flush=True)
     try:

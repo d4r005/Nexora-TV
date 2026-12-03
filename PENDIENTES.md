@@ -45,6 +45,26 @@ real (los que la guía cubre). Con una guía gzip de 37 MB: 1 217 canales, 46 74
 programas, 1.2 s. Cobertura del 12 %: es lo que dan las guías gratuitas, no un fallo del
 parser.
 
+## Películas y series (3 de diciembre de 2026)
+
+Las listas M3U no traen VOD: sus grupos `Movies` y `Series` son canales 24/7. El
+catálogo bajo demanda se resuelve con otro origen, también del lado del servidor.
+
+| Tema | Estado |
+|---|---|
+| Xtream Codes | `--xtream host usuario clave`: `get_vod_streams`, `get_series`, `get_series_info`. Películas, series y episodios con temporadas. |
+| Internet Archive | `--vod-archive`: películas de dominio público (`feature_films`) y dibujos (`classic_cartoons`) para Infantil. Sin credenciales. |
+| Ids | `m0.101` / `s0.55` / `e0.9001`: fuente incluida en el id, estables al agregar fuentes. |
+| Reproducción | `/vod/<code>.m3u8` responde 302 al archivo real; sirve `Range`, así que el seek funciona. |
+| Compatibilidad | Se elige mp4/mkv/webm antes que ogv, y se descartan AVI y MPEG2, que ExoPlayer no reproduce. |
+| Series | Solo Xtream las tiene. Archive no, y el catálogo de demostración sigue cubriendo la pestaña cuando no hay fuentes. |
+| Pruebas | `server/test_vod.py` (25 casos con panel Xtream y Archive simulados). `tools/check_contract.py` ahora resuelve ids reales de película y de serie. |
+
+Verificado con datos reales: 48 películas de Archive con año y carátula, 8 de 8
+resolviendo a un `.mp4` con `Range` (HTTP 206, cabecera `ftypisom`), Infantil con
+dibujos, búsqueda por texto, y el flujo completo de Xtream (película, serie, episodio)
+contra un panel simulado.
+
 ## Lo que sigue pendiente (y no se puede resolver desde el repo)
 
 ### 1. Apuntar a tu backend real

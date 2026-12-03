@@ -289,6 +289,35 @@ servidor de referencia ya la usa: `--epg guia.xml` (o el `x-tvg-url` de la lista
 la app simplemente no muestra programación. Ver
 [`server/README.md`](server/README.md#guía-de-programación-xmltv).
 
+## 12. Origen del VOD (películas y series)
+
+Igual que con la TV en vivo, la app no sabe de dónde sale el catálogo: solo llama
+`filterByContent`, `getItemData` y `startPlayVOD`. El servidor de referencia ya puede
+alimentarlo desde dos fuentes:
+
+```bash
+python3 server/server.py --xtream host:8080 usuario clave   # panel con VOD
+python3 server/server.py --vod-archive                      # Internet Archive
+```
+
+Un detalle que confunde: **una lista M3U no trae VOD**. Los grupos `Movies` o `Series`
+de una lista son canales 24/7 que pasan cine, no un catálogo bajo demanda. Si tu
+proveedor tiene películas y series, lo normal es que también tenga el API Xtream
+Codes (`player_api.php`), y de ahí sí salen películas, series y episodios.
+
+Lo que hay que respetar si lo implementas por tu cuenta:
+
+- `contentId` estable y único para película, serie y episodio.
+- En `getItemData` de una serie, `episodeList` con `seasonNum`, `episodeNum`,
+  `contentId` y `duration` en segundos; si no hay `episodeList`, la app la trata como
+  película.
+- `startPlayVOD` recibe el `contentId` del episodio en `playVodEp` (con
+  `seriesContentId` y `episodeNumberList`), así que cada episodio necesita su propio id.
+- El `302` a un `.mp4` con soporte de `Range` es suficiente para que el reproductor
+  haga seek; no hace falta empaquetar en HLS.
+
+Ver [`server/README.md`](server/README.md#películas-y-series-vod).
+
 ## Notas de implementación
 
 - **CORS no aplica**: Android hace las peticiones nativas, no desde un navegador.

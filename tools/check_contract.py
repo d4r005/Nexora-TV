@@ -110,12 +110,56 @@ def check(name, data):
     return "ok"
 
 
+def assets_of(data):
+    """Aplana los assetList de todos los recommendList, como hace la app."""
+    rows = first(data, "recommendList", "assetList", "list") or []
+    out = []
+    for row in rows:
+        if isinstance(row, dict) and isinstance(row.get("assetList"), list):
+            out.extend(a for a in row["assetList"] if isinstance(a, dict))
+        elif isinstance(row, dict):
+            out.append(row)
+    return out
+
+
 def main(base):
     config = json.load(open(CONFIG, encoding="utf-8"))
+    ops = config["ops"]
     failures = 0
 
-    # Alta de dispositivo
-    try:
+    # Ids reales del backend, resueltos en orden: el servidor puede no tener la
+    # columna 11, ni "dep1", ni "m_1".
+    state = {
+        "columnId": "1",
+        "page": "1",
+        "tag": "movie",
+        "contentId": SAMPLE["contentId"],
+        "seriesContentId": "",
+        "episodes": "[1]",
+        "value": "a",
+        "channelCode": SAMPLE["playCode"],
+        "playCode": SAMPLE["playCode"],
+    }
+    vod_column = str(config.get("columns", {}).get("vodVod", 2))
+
+    def run(name, **over):
+        values = dict(SAMPLE)
+        values.update(state)
+        values.update({key: str(value) for key, value in over.items()})
+        envelope = post(base, ops[name]["path"], render(ops[name]["tpl"], values))
+        if envelope.get("code") not in (0, 200):
+            raise RuntimeError("codigo {}: {}".format(envelope.get("code"), envelope.get("message")))
+        return envelope.get("data") or {}
+
+    def attempt(label, fn):
+        nonlocal failures
+        try:
+            print("OK   {:<14} {}".format(label, fn()))
+        except Exception as exc:  # noqa: BLE001
+            failures += 1
+            print("FALLA {:<14} {}".format(label, exc))
+
+    def _auth():
         envelope = post(
             base,
             config["authPath"],
@@ -123,49 +167,93 @@ def main(base):
         )
         assert envelope.get("code") in (0, 200), "codigo {}".format(envelope.get("code"))
         assert envelope["data"].get("userId"), "sin userId"
-        print("OK   auth/device")
-    except Exception as exc:  # noqa: BLE001
-        failures += 1
-        print("FALLA auth/device -> {}".format(exc))
+        return "sesion anonima"
 
-    # Primero categorias y canales: de ahi salen los ids reales que usan las
-    # demas operaciones (el backend puede no tener la columna 11 ni "dep1").
-    ops = config["ops"]
-    order = ["columns", "channels"] + [n for n in ops if n not in ("columns", "channels")]
-    live_column = "11"
-    play_code = SAMPLE["playCode"]
+    def _columns():
+        items = first(run("columns", columnId="1"), "childColumnList", "list", "columnList") or []
+        assert items, "sin childColumnList"
+        state["columnId"] = str(items[0].get("columnId") or items[0].get("id") or 11)
+        return "{} categorias".format(len(items))
 
-    for name in order:
-        op = ops[name]
-        values = dict(SAMPLE)
-        values["columnId"] = SAMPLE["columnId"]
-        values["playCode"] = play_code
-        values["channelCode"] = play_code
-        if name == "columns":
-            values["columnId"] = "1"
-        elif name == "channels":
-            values["columnId"] = live_column
-        body = render(op["tpl"], values)
-        try:
-            envelope = post(base, op["path"], body)
-            if envelope.get("code") not in (0, 200):
-                raise RuntimeError("codigo {}: {}".format(envelope.get("code"), envelope.get("message")))
-            data = envelope.get("data") or {}
-            detail = check(name, data)
-            print("OK   {:<14} {}".format(name, detail))
-            if name == "columns":
-                items = first(data, "childColumnList", "list", "columnList") or []
-                if items:
-                    live_column = str(items[0].get("columnId") or items[0].get("id") or live_column)
-            elif name == "channels":
-                items = first(data, "channelList", "liveList", "list") or []
-                if items:
-                    play_code = str(
-                        items[0].get("playCode") or items[0].get("channelCode") or items[0].get("id")
-                    )
-        except Exception as exc:  # noqa: BLE001
-            failures += 1
-            print("FALLA {:<14} {}".format(name, exc))
+    def _channels():
+        items = first(run("channels", columnId=state["columnId"]), "channelList", "liveList", "list") or []
+        assert items, "sin channelList"
+        code = items[0].get("playCode") or items[0].get("channelCode") or items[0].get("id")
+        assert code, "canal sin playCode"
+        state["playCode"] = state["channelCode"] = str(code)
+        return "{} canales".format(len(items))
+
+    def _filter():
+        assets = assets_of(run("filter", columnId=vod_column, page="1", tag="movie"))
+        assert assets, "sin recommendList"
+        assert assets[0].get("contentId") or assets[0].get("id"), "titulo sin contentId"
+        state["contentId"] = str(assets[0].get("contentId") or assets[0].get("id"))
+        return "{} titulos".format(len(assets))
+
+    def _item():
+        data = run("itemData", contentId=state["contentId"])
+        assert data.get("name") or data.get("title"), "ficha sin nombre"
+        episodes = data.get("episodeList") or []
+        if episodes:
+            first_ep = episodes[0]
+            state["episodes"] = json.dumps([first_ep.get("episodeNum") or 1])
+        return "ficha con {} episodios".format(len(episodes))
+
+    def _series():
+        """Si la primera ficha es pelicula, busca una serie para probar episodios."""
+        if state["episodes"] != "[1]":
+            return "ya habia serie"
+        assets = assets_of(run("filter", columnId=vod_column, page="1", tag="series"))
+        if not assets:
+            # Un catalogo solo de peliculas es valido: no hay episodios que probar.
+            return "sin series en el catalogo, se omite"
+        state["seriesContentId"] = str(assets[0].get("contentId") or assets[0].get("id"))
+        data = run("itemData", contentId=state["seriesContentId"])
+        episodes = data.get("episodeList") or []
+        assert episodes, "la serie no trae episodios"
+        state["episodes"] = json.dumps([episodes[0].get("episodeNum") or 1])
+        state["contentId"] = str(episodes[0].get("contentId") or episodes[0].get("id"))
+        return "serie con {} episodios".format(len(episodes))
+
+    def _play_vod():
+        data = run("playVod")
+        cdn = (data.get("cdn_list") or [{}])[0]
+        assert cdn.get("main_addr") or cdn.get("mainAddr"), "sin cdn_list[].main_addr"
+        return "cdn {}".format(cdn.get("main_addr"))
+
+    def _play_ep():
+        if not state["seriesContentId"]:
+            return "sin series en el catalogo, se omite"
+        data = run("playVodEp", seriesContentId=state["seriesContentId"], contentId=state["contentId"])
+        cdn = (data.get("cdn_list") or [{}])[0]
+        assert cdn.get("main_addr") or cdn.get("mainAddr"), "sin cdn_list[].main_addr"
+        return "episodio en {}".format(cdn.get("main_addr"))
+
+    def _search():
+        assets = assets_of(run("search", value=state["value"]))
+        return "{} resultados".format(len(assets))
+
+    def _live():
+        data = run("startPlayLive")
+        cdn = (data.get("cdn_list") or [{}])[0]
+        assert cdn.get("main_addr") or cdn.get("mainAddr"), "sin cdn_list[].main_addr"
+        return "cdn {}".format(cdn.get("main_addr"))
+
+    def _epg():
+        programs = run("epg").get("programList") or run("epg").get("epgList") or []
+        return "{} programas".format(len(programs))
+
+    attempt("auth/device", _auth)
+    attempt("columns", _columns)
+    attempt("channels", _channels)
+    attempt("filter", _filter)
+    attempt("itemData", _item)
+    attempt("playVod", _play_vod)
+    attempt("series", _series)
+    attempt("playVodEp", _play_ep)
+    attempt("search", _search)
+    attempt("startPlayLive", _live)
+    attempt("epg", _epg)
 
     print()
     if failures:

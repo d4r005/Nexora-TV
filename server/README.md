@@ -101,6 +101,7 @@ Pruebas del cargador y de la guía:
 ```bash
 python3 server/test_m3u.py
 python3 server/test_xmltv.py
+python3 server/test_vod.py
 ```
 
 ## Guía de programación (XMLTV)
@@ -152,6 +153,84 @@ Pruebas de la guía:
 
 ```bash
 python3 server/test_xmltv.py
+```
+
+## Películas y series (VOD)
+
+Ojo con una confusión común: las listas M3U **no** traen VOD. Los grupos llamados
+`Movies` o `Series` son canales 24/7 que transmiten cine y series, no un catálogo
+bajo demanda. El VOD vive en otro lado:
+
+```bash
+# panel IPTV con VOD (Xtream Codes): peliculas, series y episodios
+python3 server/server.py --port 8099 --xtream host:8080 usuario clave
+
+# peliculas de dominio publico de Internet Archive, sin credenciales
+python3 server/server.py --port 8099 --vod-archive
+
+# las dos fuentes a la vez, con TV en vivo y guia
+python3 server/server.py --port 8099 --m3u ./lista.m3u \
+  --xtream host:8080 usuario clave --vod-archive
+
+# cada cuanto se refresca el catalogo (por defecto 600 s)
+python3 server/server.py --port 8099 --xtream host:8080 usuario clave --vod-ttl 900
+```
+
+Qué da cada fuente:
+
+| Fuente | Películas | Series | Episodios | Credenciales |
+|---|---|---|---|---|
+| Xtream Codes (`--xtream`) | sí | sí | sí, con temporadas | usuario y clave del panel |
+| Internet Archive (`--vod-archive`) | sí, dominio público | no | no | ninguna |
+
+**Xtream Codes** es el API (`player_api.php`) que expone cualquier panel IPTV que
+tenga VOD. Se usan `get_vod_streams`, `get_series` y `get_series_info`, y los
+streams salen de las rutas estándar del panel:
+
+```
+{host}/movie/{usuario}/{clave}/{stream_id}.{ext}
+{host}/series/{usuario}/{clave}/{episode_id}.{ext}
+```
+
+Las credenciales se validan al primer uso (el panel solo manda `user_info` en la
+llamada base) y quedan en el servidor, nunca en el APK.
+
+**Internet Archive** es la opción legal sin credenciales: películas de dominio
+público de la colección `feature_films` y dibujos de `classic_cartoons` para
+Infantil. Se piden solo items con un archivo de video real y se elige el de
+contenedor más compatible (mp4/mkv/webm antes que ogv), porque el reproductor de
+Android no reproduce AVI ni MPEG2.
+
+Cómo se traduce al contrato:
+
+| Pestaña de la app | `columnId` | `tags` | Qué se sirve |
+|---|---|---|---|
+| Películas | 2 | `movie` | catálogo de películas |
+| Series | 2 | `series` | series con `episodeList` por temporada |
+| Infantil | 3 | `kids` | categorías infantiles / `classic_cartoons` |
+| Anime | 4 | `anime` | categorías de anime (solo Xtream) |
+
+Los ids son estables y llevan la fuente adentro: `m0.101` es la película 101 de la
+primera fuente, `s0.55` la serie 55 y `e0.9001` su episodio. Así `getItemData`,
+`startPlayVOD` y `/vod/<code>.m3u8` resuelven sin ambigüedad, y agregar una fuente
+nueva no renombra lo que ya existía.
+
+`/vod/<code>.m3u8` responde `302` al archivo real. Si algún día una fuente exige
+cabeceras, el servidor reescribe la playlist y sirve los segmentos por `/hls`, igual
+que con la TV en vivo.
+
+Estado en `/health`:
+
+```json
+{ "vod": { "enabled": true, "sources": [
+  { "kind": "xtream", "base": "http://host:8080", "movies": 1200, "series": 340, "error": "" },
+  { "kind": "archive", "collections": {"movie": "feature_films", "kids": "classic_cartoons"}, "error": "" } ] } }
+```
+
+Pruebas del catálogo:
+
+```bash
+python3 server/test_vod.py
 ```
 
 ## Streams de demostración
