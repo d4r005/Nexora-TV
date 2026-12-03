@@ -21,6 +21,24 @@ borrado después) terminan en verde, el APK declara `targetSdkVersion 36` y
 `leanback-launchable-activity`, y todos los endpoints del servidor responden con la forma que espera
 la app.
 
+## Fuente M3U de TV en vivo (3 de diciembre de 2026)
+
+La app no lee M3U; el servidor sí. `server/m3u.py` traduce listas M3U/M3U8 a las
+categorías y canales del contrato, así que el APK no cambia.
+
+| Tema | Estado |
+|---|---|
+| Lector de listas | `server/m3u.py`: `group-title` → categorías, `tvg-logo` → carátula, `playCode` estable por canal. |
+| Arranque | `--m3u URL\|ruta` (repetible), `--m3u-ttl`, `--demo-live`. |
+| Cabeceras | `#EXTVLCOPT` y `http-referrer`/`http-user-agent` del `#EXTINF`: el servidor reescribe la playlist y sirve los segmentos por `/hls`. |
+| Duplicados y estabilidad | Canales repetidos entre listas se unen por URL; los ids no cambian al crecer la lista. |
+| EPG | `x-tvg-url` se reporta en `/health`. Falta parsear XMLTV; mientras tanto un canal M3U devuelve `programList` vacío. |
+| Pruebas | `server/test_m3u.py` (23 casos) y `tools/check_contract.py` ahora toma la primera categoría y el primer canal reales en vez de la columna 11 y `dep1`. |
+
+Verificado con listas públicas reales: 2 420 canales en 28 categorías (mx + español,
+178 duplicados descartados), contrato completo en verde y reproducción real de un canal
+que exige `Referer` (master → variante → segmento MPEG-TS) a través del proxy.
+
 ## Lo que sigue pendiente (y no se puede resolver desde el repo)
 
 ### 1. Apuntar a tu backend real

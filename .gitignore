@@ -15,3 +15,7 @@ captures/
 keystore.properties
 *.jks
 *.keystore
+
+# Python (servidor de referencia)
+__pycache__/
+*.pyc

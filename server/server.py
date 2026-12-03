@@ -16,14 +16,30 @@ Los streams de demostracion son publicos y NO son contenido de Nexora TV.
 from __future__ import annotations
 
 import argparse
+import base64
 import hashlib
 import json
 import re
 import time
+import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from urllib.parse import urlparse
+from urllib.parse import parse_qs, urljoin, urlparse
+
+import m3u
 
 PORTAL = "principal"
+
+# Listas M3U cargadas con --m3u. Si hay alguna, manda sobre los canales demo.
+LIBRARY = m3u.Library([])
+
+# Hosts a los que el proxy de HLS puede pedir, por canal. Se llena al leer cada
+# playlist y evita que el endpoint sirva de proxy abierto.
+PROXY_HOSTS = {}
+MAX_PROXY_HOSTS = 64
+PROXY_LIMIT = 4 * 1024 * 1024
+DEMO_LIVE = True
+DEFAULT_UA = "NexoraTV-M3U/1.0"
+_URI_ATTR_RE = re.compile(r'URI="([^"]+)"')
 
 # --------------------------------------------------------------------- streams
 # Playlists HLS publicas, usadas solo como relleno para la demo.
@@ -149,6 +165,64 @@ def channel_payload(column_id):
     return out
 
 
+def entry_payload(entry, code):
+    """Canal de una lista M3U con la forma que espera CONTRATO_API.md."""
+    return {
+        "id": code,
+        "channelCode": code,
+        "name": entry.name,
+        "showIconUrl": entry.logo,
+        "isLock": False,
+        "restricted": "0",
+        "playCode": code,
+        "stream": entry.url,
+    }
+
+
+def _b64(value):
+    return base64.urlsafe_b64encode(value.encode("utf-8")).decode("ascii").rstrip("=")
+
+
+def _unb64(value):
+    pad = "=" * (-len(value) % 4)
+    return base64.urlsafe_b64decode(value + pad).decode("utf-8")
+
+
+def _allow_host(code, url):
+    """Registra el host de una URL como permitido para ese canal."""
+    host = (urlparse(url).hostname or "").lower()
+    if not host:
+        return
+    hosts = PROXY_HOSTS.setdefault(code, set())
+    if len(hosts) < MAX_PROXY_HOSTS:
+        hosts.add(host)
+
+
+def _proxy_url(code, absolute):
+    _allow_host(code, absolute)
+    return "/hls?c={}&u={}".format(code, _b64(absolute))
+
+
+def _rewrite_playlist(text, base_url, code):
+    """Reescribe una playlist HLS para que hijos y llaves pasen por el proxy."""
+    out = []
+    for line in text.splitlines():
+        stripped = line.strip()
+        if not stripped:
+            out.append("")
+            continue
+        if stripped.startswith("#"):
+            out.append(
+                _URI_ATTR_RE.sub(
+                    lambda m: 'URI="{}"'.format(_proxy_url(code, urljoin(base_url, m.group(1)))),
+                    stripped,
+                )
+            )
+        else:
+            out.append(_proxy_url(code, urljoin(base_url, stripped)))
+    return ("\n".join(out) + "\n").encode("utf-8")
+
+
 def epg_for(code):
     """Guia de ejemplo: bloques de 30 minutos alrededor de ahora."""
     now = int(time.time())
@@ -243,16 +317,100 @@ class Handler(BaseHTTPRequestHandler):
         host = self.headers.get("Host") or "localhost:{}".format(PORT)
         return "{}://{}".format(proto, host)
 
+    # --------------------------------------------------------------- streams
+
+    def serve_channel(self, entry, code):
+        """Stream de un canal de lista M3U.
+
+        Sin cabeceras especiales: 302 al origen (lo mas rapido y sin gastar
+        ancho de banda del servidor). Con Referer/User-Agent: proxy, porque un
+        302 no puede cambiar las cabeceras que manda el reproductor.
+        """
+        if not entry.headers:
+            self.send_response(302)
+            self.send_header("Location", entry.url)
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return
+        PROXY_HOSTS.setdefault(code, set())
+        _allow_host(code, entry.url)
+        self.stream_through(code, entry.url, entry.headers)
+
+    def serve_proxy(self, query):
+        params = parse_qs(query)
+        code = (params.get("c") or [""])[0]
+        raw = (params.get("u") or [""])[0]
+        entry = LIBRARY.find(code) if LIBRARY.enabled else None
+        if entry is None or not raw:
+            self._json({"code": 404, "message": "canal desconocido"}, 404)
+            return
+        try:
+            target = _unb64(raw)
+        except Exception:  # noqa: BLE001
+            self._json({"code": 400, "message": "url invalida"}, 400)
+            return
+        host = (urlparse(target).hostname or "").lower()
+        if (urlparse(target).scheme not in ("http", "https")) or host not in PROXY_HOSTS.get(code, set()):
+            self._json({"code": 403, "message": "host no permitido para este canal"}, 403)
+            return
+        self.stream_through(code, target, entry.headers)
+
+    def stream_through(self, code, target, extra_headers):
+        headers = {"User-Agent": DEFAULT_UA, "Accept": "*/*", "Accept-Encoding": "identity"}
+        headers.update(extra_headers)
+        ranged = self.headers.get("Range")
+        if ranged:
+            headers["Range"] = ranged
+        request = urllib.request.Request(target, headers=headers)
+        try:
+            with urllib.request.urlopen(request, timeout=20) as response:
+                body = response.read(PROXY_LIMIT + 1)
+                status = response.status
+                final_url = response.geturl()
+                content_type = response.headers.get("Content-Type", "")
+        except Exception as exc:  # noqa: BLE001
+            self._json({"code": 502, "message": "no se pudo abrir el stream: {}".format(exc)}, 502)
+            return
+
+        if len(body) > PROXY_LIMIT:
+            self._json({"code": 502, "message": "respuesta demasiado grande"}, 502)
+            return
+
+        _allow_host(code, final_url)
+        head = body[:2048].decode("utf-8", "replace")
+        is_playlist = "#EXTM3U" in head or "mpegurl" in content_type.lower()
+
+        if is_playlist:
+            body = _rewrite_playlist(body.decode("utf-8", "replace"), final_url, code)
+            content_type = "application/vnd.apple.mpegurl"
+
+        self.send_response(status)
+        self.send_header("Content-Type", content_type or "application/octet-stream")
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Access-Control-Allow-Origin", "*")
+        self.end_headers()
+        self.wfile.write(body)
+
     # --------------------------------------------------------------------- GET
 
     def do_GET(self):
         path = urlparse(self.path).path
         if path == "/health":
-            self._json({"status": "ok", "portal": PORTAL})
+            payload = {"status": "ok", "portal": PORTAL}
+            if LIBRARY.enabled:
+                payload["m3u"] = LIBRARY.status()
+            self._json(payload)
+            return
+        if path == "/hls":
+            self.serve_proxy(urlparse(self.path).query)
             return
         if path.startswith("/live/") or path.startswith("/vod/"):
             code = path.rsplit("/", 1)[-1].replace(".m3u8", "").replace(".ts", "")
             if path.startswith("/live/"):
+                entry = LIBRARY.find(code) if LIBRARY.enabled else None
+                if entry is not None:
+                    self.serve_channel(entry, code)
+                    return
                 channel = find_channel(code)
                 target = channel["stream"] if channel else DEMO_HLS[0]
             else:
@@ -284,20 +442,28 @@ class Handler(BaseHTTPRequestHandler):
         # 2. Categorias
         if path.endswith("/getColumnContents"):
             column_id = as_int(body.get("columnId"), 1)
+            children = []
             if column_id == 1:
-                children = [
-                    {"columnId": cid, "name": name, "adult": False}
-                    for cid, name in LIVE_COLUMNS
-                ]
-            else:
-                children = []
+                if LIBRARY.enabled:
+                    children.extend(LIBRARY.column_list())
+                if DEMO_LIVE:
+                    children.extend(
+                        {"columnId": cid, "name": name, "adult": False}
+                        for cid, name in LIVE_COLUMNS
+                    )
             self.ok({"childColumnList": children})
             return
 
         # 3. Canales en vivo
         if path.endswith("/getLiveData"):
             column_id = as_int(body.get("columnId"), 11)
-            self.ok({"channelList": channel_payload(column_id)})
+            channels = []
+            if LIBRARY.enabled:
+                for entry in LIBRARY.channel_list(column_id):
+                    channels.append(entry_payload(entry, m3u.channel_code(entry)))
+            if DEMO_LIVE:
+                channels.extend(channel_payload(column_id))
+            self.ok({"channelList": channels})
             return
 
         # 4. Catalogo VOD (con paginacion real)
@@ -365,6 +531,23 @@ class Handler(BaseHTTPRequestHandler):
         # 7. Reproducir TV en vivo
         if path.endswith("/startPlayLive"):
             code = body.get("playCode") or body.get("channelCode") or ""
+            entry = LIBRARY.find(code) if LIBRARY.enabled else None
+            if entry is not None:
+                self.ok(
+                    {
+                        "playCode": code,
+                        "license": "",
+                        "cdn_list": [
+                            {
+                                "tag": "live",
+                                "cdn_type": "4",
+                                "main_addr": self.origin(),
+                                "url_list": [{"url": "m3u-{}".format(code)}],
+                            }
+                        ],
+                    }
+                )
+                return
             channel = find_channel(code)
             if channel is None:
                 self.err(404, "canal no encontrado")
@@ -395,6 +578,11 @@ class Handler(BaseHTTPRequestHandler):
         # 9. EPG (extension del contrato, opcional)
         if path.endswith("/getEpg"):
             code = body.get("channelCode") or body.get("playCode") or ""
+            # Un canal de lista M3U no tiene la guia de ejemplo: devolver
+            # programas inventados seria peor que no mostrar nada.
+            if LIBRARY.enabled and LIBRARY.find(code) is not None:
+                self.ok({"channelCode": code, "programList": []})
+                return
             self.ok({"channelCode": code, "programList": epg_for(code)})
             return
 
@@ -406,8 +594,44 @@ def main():
     parser = argparse.ArgumentParser(description="Servidor de referencia de Nexora TV")
     parser.add_argument("--port", type=int, default=8099)
     parser.add_argument("--host", default="0.0.0.0")
+    parser.add_argument(
+        "--m3u",
+        action="append",
+        default=[],
+        metavar="URL|RUTA",
+        help="lista M3U/M3U8 de TV en vivo (repetible). Sustituye a los canales demo.",
+    )
+    parser.add_argument(
+        "--m3u-ttl",
+        type=int,
+        default=m3u.DEFAULT_TTL,
+        metavar="SEGUNDOS",
+        help="cada cuanto se vuelve a leer la lista (por defecto 1800)",
+    )
+    parser.add_argument(
+        "--demo-live",
+        action="store_true",
+        help="mantener tambien los canales de demostracion",
+    )
     args = parser.parse_args()
     PORT = args.port
+
+    global LIBRARY, DEMO_LIVE
+    DEMO_LIVE = bool(args.demo_live) or not args.m3u
+    if args.m3u:
+        LIBRARY = m3u.Library(args.m3u, ttl=args.m3u_ttl)
+        LIBRARY.ensure()
+        state = LIBRARY.status()
+        print(
+            "Listas M3U: {} canales en {} categorias ({} fuentes)".format(
+                state["channels"], state["groups"], len(args.m3u)
+            )
+        )
+        for item in state["sources"]:
+            print("  {} -> {}".format(
+                item["source"],
+                "{} canales".format(item["channels"]) if item["ok"] else item["error"],
+            ))
     server = ThreadingHTTPServer((args.host, PORT), Handler)
     print("Nexora TV demo escuchando en http://{}:{}/v1".format(args.host, PORT))
     print("Salud: http://{}:{}/health".format(args.host, PORT))

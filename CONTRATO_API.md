@@ -257,6 +257,35 @@ servidor no tiene EPG, borra la operación `epg` de `config.json` y la sección 
 
 ---
 
+## 11. Listas M3U (opcional, y del lado del servidor)
+
+La app **no** descarga ni parsea listas M3U: solo habla los endpoints de arriba. Si tu
+contenido en vivo viene de listas M3U/M3U8, el que las traduce es el backend, y el APK
+no cambia.
+
+La implementación de referencia ya lo hace (`server/m3u.py`, ver
+[`server/README.md`](server/README.md#listas-m3u-como-fuente-de-tv-en-vivo)):
+
+```bash
+python3 server/server.py --port 8099 --m3u ./lista.m3u
+```
+
+Correspondencia que conviene respetar si lo implementas por tu cuenta:
+
+| M3U | Contrato |
+|---|---|
+| `group-title` | categoría en `getColumnContents` (`columnId` estable por nombre) |
+| nombre del `#EXTINF` / `tvg-name` | `name` |
+| `tvg-logo` | `showIconUrl` |
+| canal | `playCode` estable, usado por `startPlayLive` y `/live/<code>.m3u8` |
+
+Si el canal necesita `Referer` o `User-Agent` para abrir, el `302` no alcanza: hay que
+servir la playlist y los segmentos por el backend con esas cabeceras. La app sigue igual,
+porque ExoPlayer resuelve las rutas relativas contra la URL que le diste.
+
+La guía XMLTV (`x-tvg-url`) no es parte del contrato: si no tienes EPG, devuelve
+`programList` vacío en `getEpg` y la app simplemente no muestra programación.
+
 ## Notas de implementación
 
 - **CORS no aplica**: Android hace las peticiones nativas, no desde un navegador.

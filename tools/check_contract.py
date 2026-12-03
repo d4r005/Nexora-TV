@@ -128,18 +128,41 @@ def main(base):
         failures += 1
         print("FALLA auth/device -> {}".format(exc))
 
-    for name, op in config["ops"].items():
+    # Primero categorias y canales: de ahi salen los ids reales que usan las
+    # demas operaciones (el backend puede no tener la columna 11 ni "dep1").
+    ops = config["ops"]
+    order = ["columns", "channels"] + [n for n in ops if n not in ("columns", "channels")]
+    live_column = "11"
+    play_code = SAMPLE["playCode"]
+
+    for name in order:
+        op = ops[name]
         values = dict(SAMPLE)
-        values["columnId"] = "1" if name == "columns" else SAMPLE["columnId"]
-        if name == "channels":
-            values["columnId"] = "11"
+        values["columnId"] = SAMPLE["columnId"]
+        values["playCode"] = play_code
+        values["channelCode"] = play_code
+        if name == "columns":
+            values["columnId"] = "1"
+        elif name == "channels":
+            values["columnId"] = live_column
         body = render(op["tpl"], values)
         try:
             envelope = post(base, op["path"], body)
             if envelope.get("code") not in (0, 200):
                 raise RuntimeError("codigo {}: {}".format(envelope.get("code"), envelope.get("message")))
-            detail = check(name, envelope.get("data") or {})
+            data = envelope.get("data") or {}
+            detail = check(name, data)
             print("OK   {:<14} {}".format(name, detail))
+            if name == "columns":
+                items = first(data, "childColumnList", "list", "columnList") or []
+                if items:
+                    live_column = str(items[0].get("columnId") or items[0].get("id") or live_column)
+            elif name == "channels":
+                items = first(data, "channelList", "liveList", "list") or []
+                if items:
+                    play_code = str(
+                        items[0].get("playCode") or items[0].get("channelCode") or items[0].get("id")
+                    )
         except Exception as exc:  # noqa: BLE001
             failures += 1
             print("FALLA {:<14} {}".format(name, exc))
