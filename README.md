@@ -6,8 +6,8 @@ contenido ni credenciales de terceros.
 
 ## Requisitos
 
-- Android Studio Hedgehog o superior (AGP 8.5.2, Gradle 8.7, JDK 17).
-- `minSdk 23` (Android 6) / `targetSdk 34`.
+- Android Studio Narwhal o superior (AGP 8.13.2, Gradle 8.13, JDK 17).
+- `minSdk 23` (Android 6) / `targetSdk 36` (obligatorio en Google Play desde agosto de 2026).
 
 ## Compilar
 
@@ -20,6 +20,18 @@ contenido ni credenciales de terceros.
 
 El APK de depuración queda en `app/build/outputs/apk/debug/app-debug.apk`.
 Para TV se instala igual: `adb connect <ip-de-la-tv>:5555` y `adb install -r app-debug.apk`.
+
+## Servidor de pruebas
+
+El repo trae un backend de referencia que cumple `CONTRATO_API.md`, sin dependencias:
+
+```bash
+python3 server/server.py --port 8099
+```
+
+En la app, pantalla inicial: `http://<ip-de-tu-equipo>:8099/v1`. Trae categorías, canales, catálogo
+paginado, series con episodios, EPG y streams HLS públicos de demostración. Ver
+[`server/README.md`](server/README.md).
 
 ## Apuntar al servidor
 
@@ -82,8 +94,10 @@ app/src/main/java/com/nexoratv/app/
   data/     AppConfig, ApiClient, Repository, Models, SessionStore
   ui/       AppRoot, AppViewModel, theme/ (colores + breakpoints), components/, screens/, player/
 app/src/main/res/drawable-nodpi/      logo, marca, icono adaptativo y banner de TV
+server/                               backend de referencia que cumple el contrato
 store/                                icono y banners listos para Play Store
 tools/make_brand_assets.py            regenera los recursos de marca desde el logo original
+tools/generate_keystore.sh            crea la firma de release
 ```
 
 - `data/ApiClient` arma cada petición a partir de la plantilla de `config.json` y la firma con los datos
@@ -110,7 +124,8 @@ tools/make_brand_assets.py            regenera los recursos de marca desde el lo
 ## Notas
 
 - `android:usesCleartextTraffic="true"` está activo porque muchos servidores de streaming sirven HLS por
-  HTTP. Si tu backend usa TLS, ponlo en `false` en el manifest.
+  HTTP y porque el servidor de pruebas es local. Si tu backend usa TLS, ponlo en `false` en el manifest.
+- La interfaz respeta los insets del sistema (`safeDrawingPadding`), necesario desde `targetSdk 35`.
 - El código de Roku que sirvió de base para la interfaz se menciona como archivado en `legacy-roku/`, pero
   esa carpeta no está en el repositorio.
 

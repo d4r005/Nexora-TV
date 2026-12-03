@@ -21,6 +21,20 @@ data class VodItem(
     val locked: Boolean,
 )
 
+data class Episode(
+    val contentId: String,
+    val season: Int,
+    val number: Int,
+    val name: String,
+)
+
+data class Program(
+    val name: String,
+    val description: String,
+    val startMillis: Long,
+    val endMillis: Long,
+)
+
 data class StreamTarget(val url: String, val headers: Map<String, String>)
 
 // ------------------------------------------------------------------ parseo
@@ -102,6 +116,47 @@ private fun JsonObject.imageUrl(): String {
     return icon.ifBlank { first }
 }
 
+fun parseEpisodes(root: JsonObject): List<Episode> {
+    val array = root.firstArray("episodeList", "episodes", "list") ?: return emptyList()
+    return array.mapNotNull { element ->
+        val o = element as? JsonObject ?: return@mapNotNull null
+        val id = o.firstString("contentId", "id", "episodeId")
+        if (id.isBlank()) return@mapNotNull null
+        Episode(
+            contentId = id,
+            season = o.i("seasonNum").let { if (it > 0) it else o.i("season", 1).coerceAtLeast(1) },
+            number = o.i("episodeNum").let { if (it > 0) it else o.i("episode", 1).coerceAtLeast(1) },
+            name = o.firstString("name", "episodeName", "title").ifBlank { "Episodio" },
+        )
+    }
+}
+
+fun parsePrograms(root: JsonObject): List<Program> {
+    val array = root.firstArray("programList", "epgList", "list") ?: return emptyList()
+    return array.mapNotNull { element ->
+        val o = element as? JsonObject ?: return@mapNotNull null
+        val name = o.firstString("name", "programName", "title")
+        if (name.isBlank()) return@mapNotNull null
+        Program(
+            name = name,
+            description = o.firstString("description", "desc", "synopsis"),
+            startMillis = o.time("startTime", "startTimeMs", "beginTime"),
+            endMillis = o.time("endTime", "endTimeMs", "stopTime"),
+        )
+    }.sortedBy { it.startMillis }
+}
+
+/** Acepta epoch en segundos o milisegundos. */
+private fun JsonObject.time(vararg keys: String): Long {
+    for (k in keys) {
+        val raw = s(k)
+        if (raw.isBlank()) continue
+        val value = raw.toLongOrNull() ?: continue
+        return if (value < 10_000_000_000L) value * 1000L else value
+    }
+    return 0L
+}
+
 fun parseStream(root: JsonObject, template: String, baseHeaders: Map<String, String>): StreamTarget {
     val code = root.firstString("playCode", "mediaCode", "contentId")
     var host = ""
@@ -113,8 +168,16 @@ fun parseStream(root: JsonObject, template: String, baseHeaders: Map<String, Str
         val firstUrl = urls?.firstOrNull() as? JsonObject
         contentAuth = firstUrl?.firstString("url", "authUrl").orEmpty()
     }
+    // {{origin}} conserva el esquema que devuelve el CDN (http o https); {{host}} solo el host.
+    val rawOrigin = host.trimEnd('/')
+    val origin = when {
+        rawOrigin.isBlank() -> ""
+        rawOrigin.startsWith("http://") || rawOrigin.startsWith("https://") -> rawOrigin
+        else -> "https://$rawOrigin"
+    }
     val url = template
-        .replace("{{host}}", host.replace("https://", "").replace("http://", "").trimEnd('/'))
+        .replace("{{origin}}", origin)
+        .replace("{{host}}", rawOrigin.replace("https://", "").replace("http://", "").trimEnd('/'))
         .replace("{{code}}", code)
     val headers = LinkedHashMap(baseHeaders)
     if (contentAuth.isNotBlank()) headers["Content-Auth"] = contentAuth

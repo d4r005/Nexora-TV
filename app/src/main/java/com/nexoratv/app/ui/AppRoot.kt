@@ -37,7 +37,8 @@ fun AppRoot(vm: AppViewModel) {
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(Bg),
+                .background(Bg)
+                .safeDrawingPadding(),
         ) {
             if (state.screen == Screen.SETUP) {
                 SetupScreen(
@@ -68,7 +69,14 @@ fun AppRoot(vm: AppViewModel) {
                                     DetailScreen(
                                         layout = layout,
                                         tile = tile,
+                                        loadingDetail = state.detailLoading,
+                                        episodes = state.detailEpisodes,
+                                        seasons = state.detailSeasons,
+                                        selectedSeason = state.selectedSeason,
+                                        epg = state.epg,
+                                        onSelectSeason = vm::selectSeason,
                                         onPlay = { vm.requestPlay(tile) },
+                                        onPlayEpisode = vm::requestPlayEpisode,
                                         onBack = vm::back,
                                     )
                                 } ?: Unit
@@ -97,11 +105,14 @@ fun AppRoot(vm: AppViewModel) {
                                     categoryIndex = state.categoryIndex,
                                     tiles = state.tiles,
                                     loading = state.loading,
+                                    loadingMore = state.loadingMore,
+                                    hasMore = state.hasMore,
                                     error = state.error,
                                     errorDetail = state.errorDetail,
                                     onSelectCategory = vm::selectCategory,
                                     onOpen = { vm.openDetail(it) },
                                     onRetry = vm::reload,
+                                    onLoadMore = vm::loadMore,
                                 )
                             }
                         }

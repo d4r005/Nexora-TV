@@ -10,8 +10,8 @@
   "streamHeaders": {
     "User-Agent": "NexoraTV/1.0"
   },
-  "liveUrl": "https://{{host}}/live/{{code}}.m3u8",
-  "vodUrl": "https://{{host}}/vod/{{code}}.ts",
+  "liveUrl": "{{origin}}/live/{{code}}.m3u8",
+  "vodUrl": "{{origin}}/vod/{{code}}.m3u8",
   "pageSize": 48,
   "reauthCodes": [
     "401",
@@ -49,27 +49,23 @@
     },
     "playVod": {
       "path": "/v10/startPlayVOD",
-      "tpl": "{\"authType\":\"account\",\"columnId\":{{columnId}},\"contentId\":\"{{contentId}}\",\"episodeNumberList\":[1],\"seriesContentId\":\"\",\"startTime\":0,\"type\":\"1\",\"portalCode\":\"{{portalCode}}\",\"userId\":\"{{userId}}\",\"userToken\":\"{{userToken}}\",\"appLanguage\":\"es\",\"apkVersion\":\"{{appVersion}}\",\"sysVersion\":\"{{osBuild}}\",\"appId\":\"{{appId}}\",\"hardwareInfo\":\"{{device}}\",\"model\":\"{{model}}\",\"product\":\"{{device}}\",\"cpu\":\"{{cpu}}\",\"sdkVer\":{{sdk}}}"
+      "tpl": "{\"authType\":\"account\",\"columnId\":{{columnId}},\"contentId\":\"{{contentId}}\",\"episodeNumberList\":[],\"seriesContentId\":\"\",\"startTime\":0,\"type\":\"1\",\"portalCode\":\"{{portalCode}}\",\"userId\":\"{{userId}}\",\"userToken\":\"{{userToken}}\",\"appLanguage\":\"es\",\"apkVersion\":\"{{appVersion}}\",\"sysVersion\":\"{{osBuild}}\",\"appId\":\"{{appId}}\",\"hardwareInfo\":\"{{device}}\",\"model\":\"{{model}}\",\"product\":\"{{device}}\",\"cpu\":\"{{cpu}}\",\"sdkVer\":{{sdk}}}"
     },
     "playVodEp": {
       "path": "/v10/startPlayVOD",
-      "tpl": "{\"authType\":\"\",\"columnId\":{{columnId}},\"contentId\":\"{{contentId}}\",\"seriesContentId\":\"{{seriesContentId}}\",\"startTime\":0,\"type\":\"1\",\"portalCode\":\"{{portalCode}}\",\"userId\":\"{{userId}}\",\"userToken\":\"{{userToken}}\",\"appLanguage\":\"es\",\"apkVersion\":\"{{appVersion}}\",\"sysVersion\":\"{{osBuild}}\",\"appId\":\"{{appId}}\",\"hardwareInfo\":\"{{device}}\",\"model\":\"{{model}}\",\"product\":\"{{device}}\",\"cpu\":\"{{cpu}}\",\"sdkVer\":{{sdk}}}"
+      "tpl": "{\"authType\":\"\",\"columnId\":{{columnId}},\"contentId\":\"{{contentId}}\",\"episodeNumberList\":{{#episodes}},\"seriesContentId\":\"{{seriesContentId}}\",\"startTime\":0,\"type\":\"1\",\"portalCode\":\"{{portalCode}}\",\"userId\":\"{{userId}}\",\"userToken\":\"{{userToken}}\",\"appLanguage\":\"es\",\"apkVersion\":\"{{appVersion}}\",\"sysVersion\":\"{{osBuild}}\",\"appId\":\"{{appId}}\",\"hardwareInfo\":\"{{device}}\",\"model\":\"{{model}}\",\"product\":\"{{device}}\",\"cpu\":\"{{cpu}}\",\"sdkVer\":{{sdk}}}"
     },
     "search": {
       "path": "/searchResourceOrPerson",
       "tpl": "{\"pageNum\":{{page}},\"pageSize\":25,\"portalCode\":\"{{portalCode}}\",\"type\":\"4\",\"userId\":\"{{userId}}\",\"userToken\":\"{{userToken}}\",\"value\":\"{{value}}\",\"appLanguage\":\"es\",\"apkVersion\":\"{{appVersion}}\",\"sysVersion\":\"{{osBuild}}\",\"appId\":\"{{appId}}\",\"hardwareInfo\":\"{{device}}\",\"model\":\"{{model}}\",\"product\":\"{{device}}\",\"cpu\":\"{{cpu}}\",\"sdkVer\":{{sdk}}}"
     },
-    "slbInfo": {
-      "path": "/v15/getSlbInfo",
-      "tpl": "{\"appParams\":\"\",\"appVer\":\"{{appVersion}}\",\"encMediaSupported\":1,\"hasPay\":\"0\",\"lang\":\"es\",\"liveCodeList\":[\"{{portalCode}}_live\"],\"pipFlag\":\"0\",\"portalCode\":\"{{portalCode}}\",\"type\":\"merge\",\"userId\":\"{{userId}}\",\"userIdentity\":\"1\",\"userToken\":\"{{userToken}}\",\"appLanguage\":\"es\",\"apkVersion\":\"{{appVersion}}\",\"sysVersion\":\"{{osBuild}}\",\"appId\":\"{{appId}}\",\"hardwareInfo\":\"{{device}}\",\"model\":\"{{model}}\",\"product\":\"{{device}}\",\"cpu\":\"{{cpu}}\",\"sdkVer\":{{sdk}}}"
-    },
     "startPlayLive": {
       "path": "/v4/startPlayLive",
       "tpl": "{\"channelCode\":\"{{channelCode}}\",\"columnId\":{{columnId}},\"type\":\"live\",\"portalCode\":\"{{portalCode}}\",\"userId\":\"{{userId}}\",\"userToken\":\"{{userToken}}\",\"appLanguage\":\"es\",\"apkVersion\":\"{{appVersion}}\",\"sysVersion\":\"{{osBuild}}\",\"appId\":\"{{appId}}\",\"hardwareInfo\":\"{{device}}\",\"model\":\"{{model}}\",\"product\":\"{{device}}\",\"cpu\":\"{{cpu}}\",\"sdkVer\":{{sdk}}}"
     },
-    "vodRows": {
-      "path": "/getNextColumns",
-      "tpl": "{\"columnCode\":\"{{columnCode}}\",\"pageNum\":{{page}},\"pageSize\":50,\"portalCode\":\"{{portalCode}}\",\"userId\":\"{{userId}}\",\"userToken\":\"{{userToken}}\",\"version\":\"\",\"appLanguage\":\"es\",\"apkVersion\":\"{{appVersion}}\",\"sysVersion\":\"{{osBuild}}\",\"appId\":\"{{appId}}\",\"hardwareInfo\":\"{{device}}\",\"model\":\"{{model}}\",\"product\":\"{{device}}\",\"cpu\":\"{{cpu}}\",\"sdkVer\":{{sdk}}}"
+    "epg": {
+      "path": "/getEpg",
+      "tpl": "{\"channelCode\":\"{{channelCode}}\",\"portalCode\":\"{{portalCode}}\",\"userId\":\"{{userId}}\",\"userToken\":\"{{userToken}}\",\"appLanguage\":\"es\",\"apkVersion\":\"{{appVersion}}\",\"appId\":\"{{appId}}\"}"
     }
   },
   "defaultPortal": "principal"

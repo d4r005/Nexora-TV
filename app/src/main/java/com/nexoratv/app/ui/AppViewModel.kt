@@ -32,7 +32,18 @@ data class UiState(
     val pinRequired: Boolean = false,
     val pinError: String? = null,
     val pendingTile: Tile? = null,
+    val pendingEpisode: Episode? = null,
     val playback: StreamTarget? = null,
+    // paginacion del catalogo
+    val page: Int = 1,
+    val hasMore: Boolean = false,
+    val loadingMore: Boolean = false,
+    // detalle
+    val detailLoading: Boolean = false,
+    val detailEpisodes: List<Episode> = emptyList(),
+    val detailSeasons: List<Int> = emptyList(),
+    val selectedSeason: Int = 1,
+    val epg: List<Program> = emptyList(),
 )
 
 class AppViewModel(app: Application) : AndroidViewModel(app) {
@@ -62,6 +73,14 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private fun update(block: (UiState) -> UiState) {
         _state.value = block(_state.value)
     }
+
+    private fun VodItem.toTile() = Tile(
+        id = id,
+        title = name,
+        image = poster,
+        subtitle = listOf(year, codec).filter { it.isNotBlank() }.joinToString(" · "),
+        locked = locked,
+    )
 
     private fun fail(e: Throwable) {
         val message = when (e) {
@@ -119,7 +138,16 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun back() {
         when (_state.value.screen) {
             Screen.DETAIL, Screen.SEARCH, Screen.SETTINGS, Screen.PARENTAL ->
-                update { it.copy(screen = Screen.HOME, pinRequired = false, pinError = null) }
+                update {
+                    it.copy(
+                        screen = Screen.HOME,
+                        pinRequired = false,
+                        pinError = null,
+                        detailEpisodes = emptyList(),
+                        detailSeasons = emptyList(),
+                        epg = emptyList(),
+                    )
+                }
             else -> Unit
         }
     }
@@ -184,24 +212,87 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                         )
                     }
                 } else {
-                    repo.vod(current.section.columnKey, 1, current.section.tag).map { item ->
-                        Tile(
-                            id = item.id,
-                            title = item.name,
-                            image = item.poster,
-                            subtitle = listOf(item.year, item.codec).filter { s -> s.isNotBlank() }.joinToString(" · "),
-                            locked = item.locked,
-                        )
-                    }
+                    repo.vod(current.section.columnKey, 1, current.section.tag).map { it.toTile() }
                 }
-                update { it.copy(loading = false, tiles = tiles, error = null) }
+                update {
+                    it.copy(
+                        loading = false,
+                        tiles = tiles,
+                        error = null,
+                        page = 1,
+                        loadingMore = false,
+                        hasMore = !current.section.isLive && tiles.size >= config.pageSize,
+                    )
+                }
             } catch (e: Throwable) {
                 fail(e)
             }
         }
     }
 
-    fun openDetail(tile: Tile) = update { it.copy(screen = Screen.DETAIL, detail = tile) }
+    fun openDetail(tile: Tile) {
+        update {
+            it.copy(
+                screen = Screen.DETAIL,
+                detail = tile,
+                detailLoading = !tile.isLive,
+                detailEpisodes = emptyList(),
+                detailSeasons = emptyList(),
+                epg = emptyList(),
+            )
+        }
+        viewModelScope.launch {
+            try {
+                if (tile.isLive) {
+                    val programs = repo.epg(tile.playCode.ifBlank { tile.id })
+                    update { it.copy(epg = programs) }
+                } else {
+                    val episodes = repo.episodes(
+                        VodItem(tile.id, tile.title, tile.image, "", "", tile.locked)
+                    )
+                    val seasons = episodes.map { it.season }.distinct().sorted()
+                    update {
+                        it.copy(
+                            detailLoading = false,
+                            detailEpisodes = episodes,
+                            detailSeasons = seasons,
+                            selectedSeason = seasons.firstOrNull() ?: 1,
+                        )
+                    }
+                }
+            } catch (e: Throwable) {
+                // Sin detalle se puede seguir reproduciendo: no se rompe la pantalla.
+                update { it.copy(detailLoading = false) }
+            }
+        }
+    }
+
+    fun selectSeason(season: Int) = update { it.copy(selectedSeason = season) }
+
+    /** Carga la siguiente pagina del catalogo (solo VOD). */
+    fun loadMore() {
+        val current = _state.value
+        if (current.section.isLive || current.loading || current.loadingMore || !current.hasMore) return
+        val nextPage = current.page + 1
+        update { it.copy(loadingMore = true) }
+        viewModelScope.launch {
+            try {
+                val fetched = repo.vod(current.section.columnKey, nextPage, current.section.tag)
+                val known = _state.value.tiles.map { it.id }.toSet()
+                val merged = _state.value.tiles + fetched.map { it.toTile() }.filter { it.id !in known }
+                update {
+                    it.copy(
+                        loadingMore = false,
+                        page = nextPage,
+                        tiles = merged,
+                        hasMore = fetched.size >= config.pageSize,
+                    )
+                }
+            } catch (e: Throwable) {
+                update { it.copy(loadingMore = false, hasMore = false) }
+            }
+        }
+    }
 
     // ------------------------------------------------------------- busqueda
 
@@ -255,17 +346,37 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     )
                 } else {
                     repo.playVod(
-                        VodItem(
-                            id = tile.id,
-                            name = tile.title,
-                            poster = tile.image,
-                            year = "",
-                            codec = "",
-                            locked = tile.locked,
-                        ),
+                        VodItem(tile.id, tile.title, tile.image, "", "", tile.locked),
                         _state.value.section.columnKey,
                     )
                 }
+                update { it.copy(busy = false, playback = target) }
+            } catch (e: Throwable) {
+                fail(e)
+            }
+        }
+    }
+
+    /** Reproduce un episodio de la serie abierta en el detalle. */
+    fun requestPlayEpisode(episode: Episode) {
+        val series = _state.value.detail ?: return
+        if (series.locked && !_state.value.adultUnlocked) {
+            update { it.copy(pinRequired = true, pinError = null, pendingTile = series, pendingEpisode = episode) }
+            return
+        }
+        playEpisode(episode)
+    }
+
+    private fun playEpisode(episode: Episode) {
+        val series = _state.value.detail ?: return
+        update { it.copy(busy = true, error = null) }
+        viewModelScope.launch {
+            try {
+                val target = repo.playVodEpisode(
+                    VodItem(series.id, series.title, series.image, "", "", series.locked),
+                    episode,
+                    _state.value.section.columnKey,
+                )
                 update { it.copy(busy = false, playback = target) }
             } catch (e: Throwable) {
                 fail(e)
@@ -281,15 +392,17 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         if (store.verifyPin(pin)) {
             store.adultUnlocked = true
             val pending = _state.value.pendingTile
+            val pendingEpisode = _state.value.pendingEpisode
             update {
                 it.copy(
                     pinRequired = false,
                     pinError = null,
                     adultUnlocked = true,
                     pendingTile = null,
+                    pendingEpisode = null,
                 )
             }
-            if (pending != null) play(pending)
+            if (pendingEpisode != null) playEpisode(pendingEpisode) else if (pending != null) play(pending)
         } else {
             update {
                 it.copy(pinError = "PIN incorrecto (${store.pinFails} intentos)")
@@ -297,7 +410,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun cancelPin() = update { it.copy(pinRequired = false, pendingTile = null, pinError = null) }
+    fun cancelPin() = update {
+        it.copy(pinRequired = false, pendingTile = null, pendingEpisode = null, pinError = null)
+    }
 
     fun savePin(pin: String) {
         store.setPin(pin)

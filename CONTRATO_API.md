@@ -1,6 +1,8 @@
 # Contrato de API
 
-Lo que tu servidor tiene que exponer para que la app funcione. Todos los endpoints son `POST`
+Lo que tu servidor tiene que exponer para que la app funcione. Hay una implementación de
+referencia en [`server/`](server/README.md) que cumple todo esto y sirve para probar la app hoy
+mismo: `python3 server/server.py --port 8099`. Todos los endpoints son `POST`
 con `Content-Type: application/json` y responden:
 
 ```json
@@ -118,18 +120,37 @@ según la pestaña. Si tu backend no filtra por `tags`, devuelve todo y la app l
   "portalCode": "principal", "userId": "u_123", "userToken": "tok_abc" }
 ```
 
-Para una serie, devuelve las temporadas y episodios en el mismo formato que espera
-`BuildVodSeasons()` (`episodeList` con `seasonNum`, `episodeNum`, `contentId`, `name`).
+Para una serie, devuelve las temporadas y episodios en `episodeList`:
+
+```json
+{ "code": 0, "data": {
+  "contentId": "s_1", "name": "Estacion Nexora", "posterUrl": "https://cdn.../s1.jpg",
+  "episodeList": [
+    { "seasonNum": 1, "episodeNum": 1, "contentId": "s_1_e1_1", "name": "Capitulo 1", "duration": 2400 }
+  ]
+} }
+```
+
+La app agrupa por `seasonNum`, muestra el selector de temporada y reproduce el episodio elegido con
+`episodeNumberList` (ver punto 6). Si no hay `episodeList` la ficha se muestra como película.
 
 ---
 
 ## 6. Reproducir VOD
 
-`POST {base}/v10/startPlayVOD` (y `/v10/startPlayVOD` con `episodeNumberList` para episodios)
+`POST {base}/v10/startPlayVOD` para películas y para episodios (con `seriesContentId` y
+`episodeNumberList`).
 
 ```json
-{ "contentId": "m_1", "columnId": 2, "episodeNumberList": [1], "startTime": 0, "type": "1",
+{ "contentId": "m_1", "columnId": 2, "episodeNumberList": [], "startTime": 0, "type": "1",
   "portalCode": "principal", "userId": "u_123", "userToken": "tok_abc" }
+```
+
+Para un episodio, `contentId` es el del episodio y se agrega la serie y el número:
+
+```json
+{ "contentId": "s_1_e1_2", "seriesContentId": "s_1", "episodeNumberList": [2], "columnId": 2,
+  "startTime": 0, "type": "1", "portalCode": "principal", "userId": "u_123", "userToken": "tok_abc" }
 ```
 
 Respuesta:
@@ -165,9 +186,20 @@ Respuesta:
 } }
 ```
 
-Con eso la app arma `liveUrl` (`https://{{host}}/live/{{code}}.m3u8`) y lo entrega a
-ExoPlayer, que ya maneja HLS de forma nativa (no hace falta el proxy local que usaba Roku).
-`Content-Auth` y `Content-License` se envían como cabeceras al CDN.
+Con eso la app arma la URL con la plantilla `liveUrl` de `config.json`
+(`{{origin}}/live/{{code}}.m3u8`) y la entrega a ExoPlayer, que ya maneja HLS de forma nativa (no
+hace falta el proxy local que usaba Roku). `Content-Auth` y `Content-License` se envían como
+cabeceras al CDN.
+
+Marcadores disponibles en las plantillas:
+
+| Marcador | Valor |
+|---|---|
+| `{{origin}}` | `main_addr` completo, con su esquema (`http://` o `https://`). Si el CDN no manda esquema se asume `https`. |
+| `{{host}}` | Solo el host de `main_addr`, sin esquema. |
+| `{{code}}` | `playCode` / `mediaCode` del título o canal. |
+
+Usa `{{origin}}` si quieres que un backend de pruebas por HTTP funcione sin recompilar.
 
 ---
 
@@ -184,6 +216,47 @@ Misma forma que `filterByContent` (`recommendList[].assetList[]`).
 
 ---
 
+## 9. Paginación del catálogo (obligatoria si hay más de una página)
+
+`filterByContent` recibe `pageNum` y `pageSize`. La app pide la página 1 y sigue pidiendo mientras
+la respuesta traiga `pageSize` elementos. Si tu backend devuelve menos de `pageSize`, la app asume
+que no hay más y deja de pedir.
+
+```json
+{ "columnId": 2, "pageNum": 2, "pageSize": 48, "tags": "movie",
+  "portalCode": "principal", "userId": "u_123", "userToken": "tok_abc" }
+```
+
+Opcional: incluir `total` en `data` no es necesario, la app se guía por el tamaño de la página.
+
+---
+
+## 10. Guía de programación (EPG, opcional)
+
+`POST {base}/getEpg`
+
+```json
+{ "channelCode": "dep1", "portalCode": "principal", "userId": "u_123", "userToken": "tok_abc" }
+```
+
+Respuesta:
+
+```json
+{ "code": 0, "data": {
+  "channelCode": "dep1",
+  "programList": [
+    { "name": "Prime time", "description": "Resumen del dia",
+      "startTime": 1796319000, "endTime": 1796320800 }
+  ]
+} }
+```
+
+`startTime` y `endTime` aceptan epoch en segundos o en milisegundos. La app ordena por hora de
+inicio, marca el programa en curso como `AHORA` y muestra la lista en la ficha del canal. Si tu
+servidor no tiene EPG, borra la operación `epg` de `config.json` y la sección no aparece.
+
+---
+
 ## Notas de implementación
 
 - **CORS no aplica**: Android hace las peticiones nativas, no desde un navegador.
@@ -191,5 +264,8 @@ Misma forma que `filterByContent` (`recommendList[].assetList[]`).
 - **Configuración por cliente**: la URL base se puede cambiar desde la app sin recompilar.
 - **Cabeceras de stream**: `streamHeaders` en `config.json` se envían al CDN de video
   (`Content-Auth` y `Content-License` los agrega la app automáticamente).
+- **Plantillas con valores crudos**: en `config.json`, `{{clave}}` inserta el valor escapado como
+  string JSON y `{{#clave}}` lo inserta tal cual (para arreglos u objetos ya armados, como
+  `episodeNumberList`).
 - **Idempotencia del alta**: si el mismo `deviceId` vuelve a pedir alta, conviene devolver
   el mismo `userId` en lugar de crear cuentas nuevas.

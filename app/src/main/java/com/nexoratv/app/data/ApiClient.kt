@@ -51,7 +51,11 @@ class ApiClient(val config: AppConfig, val store: SessionStore) {
 
     private fun render(tpl: String, values: Map<String, String>): String {
         var out = tpl
-        for ((k, v) in values) out = out.replace("{{$k}}", jsonEscape(v))
+        for ((k, v) in values) {
+            // {{#clave}} inserta el valor tal cual (JSON ya armado); {{clave}} lo escapa.
+            out = out.replace("{{#$k}}", v)
+            out = out.replace("{{$k}}", jsonEscape(v))
+        }
         return out
     }
 

@@ -32,9 +32,33 @@ class Repository(private val api: ApiClient, private val config: AppConfig) {
         return parseVod(data)
     }
 
+    suspend fun episodes(item: VodItem): List<Episode> {
+        val data = api.op("itemData", mapOf("contentId" to item.id))
+        return parseEpisodes(data)
+    }
+
+    suspend fun epg(channelCode: String): List<Program> {
+        val data = api.op("epg", mapOf("channelCode" to channelCode))
+        return parsePrograms(data)
+    }
+
     suspend fun playLive(channel: LiveChannel): StreamTarget {
         val data = api.op("startPlayLive", mapOf("playCode" to channel.playCode))
         return parseStream(data, config.liveUrl, config.streamHeaders)
+    }
+
+    suspend fun playVodEpisode(series: VodItem, episode: Episode, columnKey: String): StreamTarget {
+        val columnId = config.columns[columnKey] ?: 0
+        val data = api.op(
+            "playVodEp",
+            mapOf(
+                "contentId" to episode.contentId,
+                "seriesContentId" to series.id,
+                "columnId" to columnId.toString(),
+                "episodes" to "[${episode.number}]",
+            ),
+        )
+        return parseStream(data, config.vodUrl, config.streamHeaders)
     }
 
     suspend fun playVod(item: VodItem, columnKey: String): StreamTarget {
