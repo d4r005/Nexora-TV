@@ -17,7 +17,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import com.nexoratv.app.ui.components.NexoraLogo
 import com.nexoratv.app.ui.theme.Accent
+import com.nexoratv.app.ui.theme.BrandGradient
 import com.nexoratv.app.ui.theme.LayoutInfo
 import com.nexoratv.app.ui.theme.Surface1
 import com.nexoratv.app.ui.theme.Surface2
@@ -106,6 +108,8 @@ fun SettingsScreen(
         }
 
         SectionTitle("Acerca de")
+        NexoraLogo(width = 240.dp)
+        Spacer(Modifier.height(12.dp))
         Text("Nexora TV $versionName", style = MaterialTheme.typography.bodyLarge, color = TextPrimary)
         Text(
             text = "Cliente propio. El catalogo lo sirve tu backend, definido en CONTRATO_API.md.",
@@ -136,7 +140,7 @@ private fun SettingsButton(
         color = if (enabled) TextPrimary else TextDim,
         modifier = Modifier
             .clip(RoundedCornerShape(8.dp))
-            .background(if (primary && enabled) Accent else Surface2)
+            .background(if (primary && enabled) BrandGradient else androidx.compose.ui.graphics.SolidColor(Surface2))
             .focusable(enabled)
             .clickable(enabled = enabled) { onClick() }
             .padding(horizontal = 18.dp, vertical = 12.dp),

@@ -10,3 +10,8 @@ captures/
 *.apk
 *.aab
 *.zip
+
+# Firma de release (nunca al repositorio)
+keystore.properties
+*.jks
+*.keystore

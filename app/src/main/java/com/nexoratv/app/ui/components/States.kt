@@ -15,6 +15,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.nexoratv.app.ui.theme.Accent
+import com.nexoratv.app.ui.theme.BrandGradient
 import com.nexoratv.app.ui.theme.TextDim
 import com.nexoratv.app.ui.theme.TextPrimary
 
@@ -25,6 +26,8 @@ fun LoadingState(message: String = "Cargando...") {
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
+        NexoraMark(width = 220.dp)
+        Spacer(Modifier.height(24.dp))
         CircularProgressIndicator(color = Accent)
         Spacer(Modifier.height(16.dp))
         Text(message, style = MaterialTheme.typography.bodyLarge, color = TextDim)
@@ -49,7 +52,7 @@ fun ErrorState(title: String, detail: String, onRetry: (() -> Unit)? = null) {
                 color = TextPrimary,
                 modifier = Modifier
                     .clip(RoundedCornerShape(8.dp))
-                    .background(Accent)
+                    .background(BrandGradient)
                     .focusable()
                     .clickable { onRetry() }
                     .padding(horizontal = 24.dp, vertical = 12.dp),

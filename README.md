@@ -45,6 +45,35 @@ quedarse cargando para siempre.
 
 El reproductor siempre abre en horizontal y mantiene la pantalla encendida.
 
+
+## Marca
+
+El logo y la paleta salen del arte de Nexora TV (`store/` guarda las piezas para publicar).
+
+| Uso | Recurso |
+|---|---|
+| Icono de launcher (cuadrado, redondo y adaptativo) | `res/mipmap-*/ic_launcher*.png`, `res/drawable-nodpi/ic_launcher_foreground.png` |
+| Banner de Android TV (320x180) | `res/drawable-nodpi/tv_banner.png` |
+| Pantalla de arranque | `res/drawable/launch_screen.xml` |
+| Logo completo dentro de la app | `res/drawable-nodpi/logo_nexora.png` |
+| Solo la marca (rail y carga) | `res/drawable-nodpi/logo_mark.png` |
+| Play Store | `store/icon_512.png`, `store/tv_banner_1280x720.png`, `store/feature_graphic_1024x500.png` |
+
+Paleta (definida en `ui/theme/Theme.kt` y `res/values/colors.xml`):
+
+| Color | Hex |
+|---|---|
+| Magenta | `#DF2CFB` |
+| Violeta | `#9910FA` |
+| Indigo | `#4C08E7` |
+| Azul | `#076FFB` |
+| Cian | `#0FCCFB` |
+| Fondo | `#03031C` |
+| Acento (rellenos y foco) | `#8B1CFA` |
+
+`BrandGradient` (magenta -> violeta -> azul -> cian) se usa en botones, chips activos,
+bordes de foco y la linea del rail.
+
 ## Estructura
 
 ```
@@ -52,6 +81,9 @@ app/src/main/assets/config.json      configuracion del cliente (URL, rutas, colu
 app/src/main/java/com/nexoratv/app/
   data/     AppConfig, ApiClient, Repository, Models, SessionStore
   ui/       AppRoot, AppViewModel, theme/ (colores + breakpoints), components/, screens/, player/
+app/src/main/res/drawable-nodpi/      logo, marca, icono adaptativo y banner de TV
+store/                                icono y banners listos para Play Store
+tools/make_brand_assets.py            regenera los recursos de marca desde el logo original
 ```
 
 - `data/ApiClient` arma cada petición a partir de la plantilla de `config.json` y la firma con los datos
@@ -69,6 +101,7 @@ app/src/main/java/com/nexoratv/app/
 - [x] Búsqueda
 - [x] Reproductor HLS con Media3/ExoPlayer y cabeceras de autenticación
 - [x] Control parental con PIN
+- [x] Marca aplicada: icono, banner de TV, arranque, logo en la UI y paleta del logo
 - [x] Layouts para TV, tablet y celular en ambas orientaciones
 - [ ] Paginación incremental del VOD (hoy carga la primera página)
 - [ ] Detalle con temporadas y episodios
@@ -78,7 +111,7 @@ app/src/main/java/com/nexoratv/app/
 
 - `android:usesCleartextTraffic="true"` está activo porque muchos servidores de streaming sirven HLS por
   HTTP. Si tu backend usa TLS, ponlo en `false` en el manifest.
-- El código de Roku que sirvió de base para la interfaz quedó archivado en `legacy-roku/` por si quieres
-  consultar la lógica original del proxy HLS y el manejo de subtítulos.
+- El código de Roku que sirvió de base para la interfaz se menciona como archivado en `legacy-roku/`, pero
+  esa carpeta no está en el repositorio.
 
 Ver `CONTRATO_API.md` para lo que debe exponer tu servidor.

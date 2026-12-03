@@ -14,14 +14,18 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import com.nexoratv.app.ui.Tile
-import com.nexoratv.app.ui.theme.Accent
+import com.nexoratv.app.ui.theme.BrandGradient
+import com.nexoratv.app.ui.theme.Live
+import com.nexoratv.app.ui.theme.Scrim
 import com.nexoratv.app.ui.theme.Surface1
 import com.nexoratv.app.ui.theme.Surface2
+import com.nexoratv.app.ui.theme.TileBg
 import com.nexoratv.app.ui.theme.TextDim
 import com.nexoratv.app.ui.theme.TextPrimary
 
@@ -40,7 +44,11 @@ fun MediaTile(
             .focusable()
             .clip(shape)
             .background(if (focused) Surface2 else Surface1)
-            .border(width = if (focused) 2.dp else 0.dp, color = if (focused) Accent else Color.Transparent, shape = shape)
+            .border(
+                width = 2.dp,
+                brush = if (focused) BrandGradient else SolidColor(Color.Transparent),
+                shape = shape,
+            )
             .clickable { onOpen(tile) }
             .padding(6.dp),
     ) {
@@ -49,7 +57,7 @@ fun MediaTile(
                 .fillMaxWidth()
                 .aspectRatio(if (tile.isLive) 16f / 9f else 2f / 3f)
                 .clip(RoundedCornerShape(6.dp))
-                .background(Color(0xFF14161D)),
+                .background(TileBg),
             contentAlignment = Alignment.Center,
         ) {
             if (tile.image.isNotBlank()) {
@@ -70,7 +78,7 @@ fun MediaTile(
                     modifier = Modifier
                         .align(Alignment.TopStart)
                         .padding(6.dp)
-                        .background(Accent, RoundedCornerShape(4.dp))
+                        .background(Live, RoundedCornerShape(4.dp))
                         .padding(horizontal = 6.dp, vertical = 2.dp),
                 )
             }
@@ -82,7 +90,7 @@ fun MediaTile(
                     modifier = Modifier
                         .align(Alignment.TopEnd)
                         .padding(6.dp)
-                        .background(Color(0xCC090B11), RoundedCornerShape(4.dp))
+                        .background(Scrim, RoundedCornerShape(4.dp))
                         .padding(horizontal = 6.dp, vertical = 2.dp),
                 )
             }

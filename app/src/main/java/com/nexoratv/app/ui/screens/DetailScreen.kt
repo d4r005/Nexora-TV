@@ -16,7 +16,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import com.nexoratv.app.ui.Tile
-import com.nexoratv.app.ui.theme.Accent
+import com.nexoratv.app.ui.theme.BrandGradient
 import com.nexoratv.app.ui.theme.LayoutInfo
 import com.nexoratv.app.ui.theme.Surface1
 import com.nexoratv.app.ui.theme.Surface2
@@ -75,7 +75,7 @@ private fun ActionButton(label: String, primary: Boolean, onClick: () -> Unit) {
         color = TextPrimary,
         modifier = Modifier
             .clip(RoundedCornerShape(8.dp))
-            .background(if (primary) Accent else Surface2)
+            .background(if (primary) BrandGradient else androidx.compose.ui.graphics.SolidColor(Surface2))
             .focusable()
             .clickable { onClick() }
             .padding(horizontal = 26.dp, vertical = 14.dp),

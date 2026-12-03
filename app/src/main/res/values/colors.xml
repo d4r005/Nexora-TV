@@ -1,6 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="bg">#0D0E12</color>
-    <color name="accent">#E51522</color>
-    <color name="ic_launcher_background">#0D0E12</color>
+    <!-- Paleta de marca Nexora TV (tomada del logo) -->
+    <color name="bg">#03031C</color>
+    <color name="accent">#8B1CFA</color>
+    <color name="magenta">#DF2CFB</color>
+    <color name="violet">#9910FA</color>
+    <color name="indigo">#4C08E7</color>
+    <color name="blue">#076FFB</color>
+    <color name="cyan">#0FCCFB</color>
+    <color name="text_primary">#F3F3FC</color>
+    <color name="text_dim">#9C9CC8</color>
+    <color name="ic_launcher_background">#03031C</color>
 </resources>

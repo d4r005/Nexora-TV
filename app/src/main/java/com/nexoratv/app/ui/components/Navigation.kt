@@ -24,7 +24,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.nexoratv.app.data.Category
 import com.nexoratv.app.ui.Section
-import com.nexoratv.app.ui.theme.Accent
+import com.nexoratv.app.ui.theme.BrandGradient
 import com.nexoratv.app.ui.theme.Surface2
 import com.nexoratv.app.ui.theme.Surface3
 import com.nexoratv.app.ui.theme.TextDim
@@ -63,7 +63,7 @@ private fun NavItem(
                 .width(4.dp)
                 .height(22.dp)
                 .clip(RoundedCornerShape(2.dp))
-                .background(if (selected || focused) Accent else androidx.compose.ui.graphics.Color.Transparent),
+                .background(if (selected || focused) BrandGradient else androidx.compose.ui.graphics.SolidColor(androidx.compose.ui.graphics.Color.Transparent)),
         )
         Spacer(Modifier.width(10.dp))
         if (icon != null) {
@@ -97,12 +97,12 @@ fun SideRail(
             .background(com.nexoratv.app.ui.theme.Bg)
             .padding(horizontal = 14.dp, vertical = 20.dp),
     ) {
-        Text(
-            text = "NEXORA",
-            style = MaterialTheme.typography.titleLarge,
-            color = TextPrimary,
-            modifier = Modifier.padding(start = 10.dp, bottom = 18.dp),
+        NexoraMark(
+            width = width - 48.dp,
+            modifier = Modifier.padding(start = 8.dp, top = 4.dp, bottom = 10.dp),
         )
+        BrandDivider(modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp))
+        Spacer(Modifier.height(10.dp))
         sections.forEach { section ->
             NavItem(
                 label = section.label,
@@ -166,7 +166,7 @@ fun CategoryChips(
                     .onFocusChanged { focused = it.isFocused }
                     .focusable()
                     .clip(RoundedCornerShape(20.dp))
-                    .background(if (active) Accent else if (focused) Surface3 else Surface2)
+                    .background(if (active) BrandGradient else androidx.compose.ui.graphics.SolidColor(if (focused) Surface3 else Surface2))
                     .clickable { onSelect(index) }
                     .padding(horizontal = 16.dp, vertical = 8.dp),
             )

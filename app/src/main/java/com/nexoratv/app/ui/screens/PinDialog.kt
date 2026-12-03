@@ -22,6 +22,7 @@ import com.nexoratv.app.ui.theme.Accent
 import com.nexoratv.app.ui.theme.Surface1
 import com.nexoratv.app.ui.theme.Surface2
 import com.nexoratv.app.ui.theme.TextDim
+import com.nexoratv.app.ui.theme.Scrim
 import com.nexoratv.app.ui.theme.TextPrimary
 
 @Composable
@@ -35,7 +36,7 @@ fun PinDialog(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color(0xE6000000))
+            .background(Scrim)
             .clickable(enabled = false) {},
         contentAlignment = Alignment.Center,
     ) {

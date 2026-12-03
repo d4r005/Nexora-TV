@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Pantalla de arranque: fondo de marca con la marca centrada. -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:drawable="@color/bg" />
+    <item
+        android:width="240dp"
+        android:height="107dp"
+        android:gravity="center">
+        <bitmap
+            android:src="@drawable/logo_mark"
+            android:gravity="fill" />
+    </item>
+</layer-list>
