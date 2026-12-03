@@ -13,7 +13,7 @@ con `Content-Type: application/json` y responden:
 
 ---
 
-## 1. Alta del dispositivo
+## 1. Alta del dispositivo (obligatorio)
 
 `POST {base}{authPath}` → por defecto `/auth/device`
 
@@ -28,9 +28,9 @@ Respuesta:
 { "code": 0, "data": { "userId": "u_123", "userToken": "tok_abc", "portalCode": "principal" } }
 ```
 
-La app guarda `userId`, `userToken`, `portalCode` y un `drmId` local en el registro del
-dispositivo. No hay usuario ni contraseña: es un alta anónima por equipo, igual que en el
-original, pero contra tu servidor.
+La app guarda `userId`, `userToken` y `portalCode` en el almacenamiento local del aparato.
+No hay usuario ni contraseña: es un alta anónima por equipo. `deviceId` es el `ANDROID_ID`
+del dispositivo, así que el mismo equipo conserva su identidad si se reinstala.
 
 ---
 
@@ -102,7 +102,10 @@ Respuesta:
 ```
 
 La app aplana todos los `assetList` de todos los `recommendList` en un solo grid.
-`videoCodec` se usa para avisar si el Roku no puede reproducir el título.
+`videoCodec` se muestra como etiqueta en la tarjeta.
+
+El campo `tags` distingue las secciones: la app envía `movie`, `series`, `kids` o `anime`
+según la pestaña. Si tu backend no filtra por `tags`, devuelve todo y la app lo muestra igual.
 
 ---
 
@@ -162,8 +165,9 @@ Respuesta:
 } }
 ```
 
-Con eso la app arma `liveUrl` (`https://{{host}}/live/{{code}}.m3u8`), lo pasa por
-`ManifestProxy` en `127.0.0.1:8888` y lo entrega al reproductor.
+Con eso la app arma `liveUrl` (`https://{{host}}/live/{{code}}.m3u8`) y lo entrega a
+ExoPlayer, que ya maneja HLS de forma nativa (no hace falta el proxy local que usaba Roku).
+`Content-Auth` y `Content-License` se envían como cabeceras al CDN.
 
 ---
 
@@ -182,8 +186,9 @@ Misma forma que `filterByContent` (`recommendList[].assetList[]`).
 
 ## Notas de implementación
 
-- **CORS no aplica**: Roku hace las peticiones nativas, no desde un navegador.
-- **TLS**: la app ya carga `common:/certs/ca-bundle.crt`; usa un certificado válido.
+- **CORS no aplica**: Android hace las peticiones nativas, no desde un navegador.
+- **TLS**: usa un certificado válido; si sirves por HTTP la app lo permite, pero no es recomendable.
+- **Configuración por cliente**: la URL base se puede cambiar desde la app sin recompilar.
 - **Cabeceras de stream**: `streamHeaders` en `config.json` se envían al CDN de video
   (`Content-Auth` y `Content-License` los agrega la app automáticamente).
 - **Idempotencia del alta**: si el mismo `deviceId` vuelve a pedir alta, conviene devolver

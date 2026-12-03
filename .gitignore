@@ -1,4 +1,12 @@
-*.zip
+*.iml
+.gradle/
+local.properties
+.idea/
 .DS_Store
-out/
-.roku-deploy/
+build/
+captures/
+.externalNativeBuild/
+.cxx/
+*.apk
+*.aab
+*.zip
